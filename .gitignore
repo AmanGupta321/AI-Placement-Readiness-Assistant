@@ -7,7 +7,6 @@ __pycache__/
 venv/
 env/
 node_modules/
-dist/
 *.pem
 *.key
 secrets/
@@ -18,3 +17,9 @@ sample_resume.txt
 sample_job_description.txt
 INTERVIEW_QA.md
 LEARNING_GUIDE.md
+
+# Generated build and private local inputs
+dist/
+Resume.pdf
+Resume.docx
+Resume.txt

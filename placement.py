@@ -46,6 +46,7 @@ class SkillLists(BaseModel):
 class Claim(BaseModel):
     category: str
     quote: str = ""
+    support: str = ""
     text: str
     source_ids: list[str] = Field(min_length=1, max_length=3)
 
@@ -187,7 +188,7 @@ def public_text(item):
         line = tidy(line).strip("#*• ")
         if len(line.split()) < 4 or line in lines:
             continue
-        if re.search(r"https?://|@|\+?\d[\d ()-]{8,}\d|cookie|subscribe|all rights reserved|"
+        if re.search(r"https?://|@|\+?\d[\d ()-]{8,}\d|cookie|subscribe|all rights reserved|learn how|complete guide|"
                      r"ignore (?:all|previous)|system prompt|sign in to|privacy policy", line, re.I):
             continue
         lines.append(line)
@@ -260,6 +261,21 @@ def research(company, role, website, mode):
                         "excerpt": snippet, "kind": kind, "identity": raw if not on_domain(site(url), domain) else "", "retrieved": date.today().isoformat(),
                         "posting_date": posted[1] if posted and kind.endswith("-role") else None,
                         "page_date": page_date if kind.endswith("-role") else None})
+    if sources and providers.key_for("Tavily"):
+        try:
+            pages = providers.extract_pages([s["url"] for s in sources[:20]])
+            refreshed, texts = [], set()
+            for source in sources[:20]:
+                body = public_text({"raw_content": pages.get(source["url"])})
+                if not body or body in texts:
+                    continue
+                if source["kind"] != "company" and posting_kind(source["title"], source["url"], body, role) != source["kind"]:
+                    continue
+                texts.add(body)
+                refreshed.append({**source, "excerpt": body})
+            sources = refreshed
+        except providers.ProviderError as error:
+            notices.append("Live page checks failed. Only search excerpts are available. " + str(error))
     if not sources:
         notices.append("No reliable company pages were retrieved for this website.")
     if mode == "role" and not any(source["kind"] == "exact-role" for source in sources):
@@ -268,6 +284,7 @@ def research(company, role, website, mode):
 
 
 def skill_key(skill):
+    skill = re.sub(r"^([\w+#.]+) programming(?: language)?$", r"\1", skill, flags=re.I)
     clean = " ".join(skill.casefold().replace("-", " ").split()).strip(" .")
     return ALIASES.get(clean, clean)
 
@@ -405,7 +422,31 @@ def public_facts(selected, sources, company, role=""):
             continue
         if re.search(r"https?://|@|ignore previous|you must|applicants? must", text, re.I):
             continue
-        if any(value not in excerpt for value in re.findall(r"\d[\d,.]*\d%?|\d%?", text)):
+        if any(value not in quote for value in re.findall(r"\d[\d,.]*\d%?|\d%?", text)):
+            continue
+        if re.search(r"\b(by|because|resulting in|thanks to)\b", text, re.I) and len(terms(text) - terms(quote)) > 3:
+            continue
+        # A guide teaser is not evidence of an implementation, even if quoted exactly.
+        position = excerpt.casefold().find(quote.casefold())
+        lead = excerpt[max(0, position - 65):position]
+        if re.search(r"learn how|complete guide|read more about", lead, re.I):
+            continue
+        # Do not borrow a named product from the previous example on the page.
+        label = re.match(r"([A-Z][\w-]+(?: [A-Z][\w-]+)+) (?:uses|turns|converts|processes|improves|reduced)\b", text)
+        if label and label[1].lower() != company.lower() and label[1].lower() not in quote.lower():
+            continue
+        if re.search(r"delivers? value|industry.lead|world.class|complete guide|learn how", text + " " + quote, re.I):
+            continue
+        if proposal.category not in {"Background", "Products", "Client problems", "Technology", "Work culture"}:
+            continue
+        # Keep a problem and its adjacent solution in the same numbered case.
+        source_text = next((tidy(s["excerpt"]) for s in sources if s["id"] == item["reference"]), "")
+        distance = source_text.find(quote) - source_text.find(facts[-1]["quote"]) if facts else -1
+        if (facts and 0 < distance < 360 and proposal.category == "Client problems" and facts[-1]["category"] == proposal.category
+                and facts[-1]["source_ids"] == [item["reference"]] and company not in facts[-1]["text"]
+                and text.startswith(company) and len(facts[-1]["text"]) + len(text) < 385):
+            facts[-1]["text"] += " " + text
+            facts[-1]["support"] = quote
             continue
         facts.append({"category": proposal.category, "text": text, "source_ids": [item["reference"]],
                       "quote": quote})
@@ -439,6 +480,36 @@ def check_jd_target(jd, company, role):
             candidates.extend([(headline[1], role, False), (headline[2], company, True)])
     if any(words(actual, is_company) != words(expected, is_company) for actual, expected, is_company in candidates):
         raise ValueError("The job description names a different company or role. Check the target or upload the matching JD.")
+
+def public_topics(role, groups, facts):
+    """Public-only practice plan. The cloud never sees matches, gaps, a JD or a resume."""
+    if not providers.key_for("NVIDIA"):
+        return None
+    public = " ".join([p["text"] for p in groups["interview"] if p["kind"] == "company"]
+                      + [f["text"] for f in facts])
+    if not public.strip():
+        return None
+    # Use public task types only. No product names in hypothetical exercise prompts.
+    concepts = ["forecasting", "anomaly detection", "document processing", "analytics",
+                "cloud", "data pipelines", "computer vision", "agents", "NLP", "automation",
+                "monitoring", "security", "testing", "classification", "API", "clustering"]
+    tasks = [task for task in concepts if task.lower() in public.lower()]
+    try:
+        return providers.public_json({"role": role, "task_types": tasks}, mentor.Topics,
+            "Create 12 applied interview drills for a technically capable final-year student who has built projects. "
+            "Return the most important first. Follow the exact role. Use relevant task types as context only. "
+            "Make each topic a distinct technical concept, each why a present-tense general explanation of how the skill helps in this role. Never describe past incidents, products or employers. "
+            "Each exercise must specify an input, a meaningful implementation or experiment, and a measurable check. "
+            "Include realistic tasks inspired by the supplied application domains. For AI roles prioritise ML validation, embeddings and cosine similarity, RAG, prompting, LLM evaluation, "
+            "robust model integration and data quality through practical cases. For other roles adapt to the actual discipline. "
+            "No beginner syntax drills, hello world, keyword-only retrieval, paid tools, unsupported employer claims or names. "
+            "Aim for 35-50 words per topic. Return only a JSON object in this shape "
+            '{"topics":[{"topic":"short concept","revise":"2-4 subtopics","why":"role-specific reason",'
+            '"exercise":"one small local task"}]}. Each exercise under 180 characters, each reason under 155, topic under 55.')
+    except providers.ProviderError as error:
+        log.warning("Public practice suggestions unavailable: %s", error)
+        return None
+
 
 def analyse(inputs, sources, _company_facts, notices, cache=None, update=lambda stage: None):
     cache = cache if cache is not None else {}
@@ -474,47 +545,58 @@ def analyse(inputs, sources, _company_facts, notices, cache=None, update=lambda 
     basis = {
         "jd": "Supplied job description",
         "exact-role": "Official exact-role posting",
-        "related-role": "Related role only • internship requirements unverified",
+        "related-role": "Related posting only • target requirements unverified",
     }[primary] if requirements_text else "Estimated generic role guidance"
     update("Checking the resume against role evidence locally…")
     extract = local_result(model,
         "Extract short literal technical skill names present in resume. Ignore negations and interests. "
-        "For requirements copy only technical names from role_evidence if present. If empty, suggest 10 common "
-        "technical skills for the exact target role independently of the resume. No unrelated fields.",
+        "Copy technical requirements literally from role_evidence. If empty leave requirements empty.",
         {"role": role, "resume": document, "role_evidence": requirements_text[:4000]}, SkillLists, used)
-    names = extract.requirements if extract else []
+    if not requirements_text:
+        # Never let the student's existing stack define a hypothetical job.
+        generic = local_result(model,
+            "List ten common technical skills for this precise role in requirements. "
+            "Use short distinct skill names and leave resume_skills empty. No company claims.",
+            {"role": role}, SkillLists, used, tokens=450)
+        names = generic.requirements if generic else []
+    else:
+        names = extract.requirements if extract else []
     requirements = unique_skills([n for n in names if not mentor.off_target(n, role + requirements_text)],
                                  requirements_text or None)
     if not requirements and requirements_text:
         requirements = unique_skills(KNOWN_SKILLS, requirements_text)
     names = requirements_name_list(requirements)
-    resume_skills = unique_skills([*names, *(extract.resume_skills if extract else KNOWN_SKILLS)], resume)
+    simple_names = [skill_key(n) for n in names]
+    resume_skills = unique_skills([*names, *simple_names, *ALIASES, *(extract.resume_skills if extract else KNOWN_SKILLS)], resume)
     try:
         matched, related, gaps = compare(resume_skills, requirements)
     except providers.ProviderError:
         notices.append("Skill vectors unavailable. Only literal matches are shown.")
         matched, related, gaps = compare(resume_skills, requirements, semantic=False)
     focus = [item["text"].split()[0] for item in groups["resume"]]
+    examples = [p["text"][:270] for p in groups["interview"] if p["kind"] == "company"]
     context = {"role": role, "basis": basis, "requirements": names, "gaps": gaps,
-               "role_passages": requirements_text[:2200], "company_examples": [f["text"] for f in facts[:8]]}
+               "role_passages": requirements_text[:2200], "company_examples": examples}
+    update("Reviewing individual resume lines and refining edits locally…")
     edits = local_result(model,
-        "You are a meticulous editor. Review ALL resume lines, including wrapped project bullets and dates. "
-        "Choose up to 14 different line IDs, targeting at least 10 valuable edits if warranted. Most useful project first. "
-        "action must be one short imperative sentence explaining a concrete edit AND why it matters for this role. "
-        "Use specific details of the cited line. Check inconsistent titles, dates, metrics and technology names. "
-        "Prioritise project order, what to lead with, methods, design choices, wording, skills grouping, cuts. "
-        "Do not write new qualifications or claims. Never add unproven tools or metrics. No generic filler. "
-        "No employer names, contact details or quotes in action. Never treat past roles as targets.",
-        {**context, "most_relevant_lines": focus, "resume": rows}, mentor.Edits, used, tokens=1700)
-    tips, rewrites = mentor.resume_advice(rows, edits.edits if edits else [], gaps, matched, role, duplicate)
-    update("Preparing practical interview topics locally…")
-    plan = local_result(model,
-        "Design 12 distinct interview topics for the target role in descending importance. Begin with the supplied "
-        "requirements and gaps, add adjacent fundamentals for this role. Use actual skill names in topic. "
-        "revise is a short list of concrete subtopics. why explains a real task. exercise is one tiny, precise hands-on test. "
-        "Use company examples only to inspire exercises. Never name employers, assert hiring requirements, "
-        "or make claims about the student. Include debugging and evaluation where relevant.",
-        context, mentor.Topics, used, tokens=2600)
+        "As a resume editor select the strongest 10 to 14 lines by relevance to this role. "
+        "Start with the most relevant personal project. Then consider research, experience and skills. "
+        "For each line return its exact L-number in line and a verbatim key phrase of 2 to 6 words in focus. "
+        "Do not add any suggestions, numbers, qualifications, or contact information.",
+        {**context, "most_relevant_lines": focus, "resume": rows}, mentor.Edits, used, tokens=850)
+    tips, rewrites = mentor.resume_advice(rows, edits.edits if edits else [], matched, role)
+    update("Preparing and checking practical interview topics…")
+    plan = public_topics(role, groups, facts) if not requirements_text else None
+    if plan:
+        public_model = providers.nvidia_model()
+    else:
+        plan = local_result(model,
+            "Design 12 distinct interview topics for the target role in descending importance. Begin with the supplied "
+            "requirements and gaps, add adjacent fundamentals for this role. Use actual skill names in topic. "
+            "revise is a short list of concrete subtopics. why explains a real task. exercise is one tiny, precise hands-on test. "
+            "Use company examples only to inspire exercises. Never name employers, assert hiring requirements, "
+            "or make claims about the student. Include debugging and evaluation where relevant.",
+            context, mentor.Topics, used, tokens=2600)
     topics = mentor.study_items(plan.topics if plan else [], names, gaps, role + requirements_text, basis, duplicate)
     if not topics:
         notices.append("Detailed study generation failed. Use the extracted requirements for practice.")
@@ -525,18 +607,23 @@ def analyse(inputs, sources, _company_facts, notices, cache=None, update=lambda 
         notices.append("Personalised editing was limited. Check the evidence in detailed preparation.")
     if not extract:
         notices.append("Local skill extraction failed. Coverage may be incomplete.")
-    for gap in gaps[:3]:
+    for gap in gaps:
         example = next((t for t in topics if gap in t["names"]), None)
-        if example:
+        if example and sum(t["group"] == "Build evidence first" for t in tips) < 3:
             tips.append(mentor.bullet("Build evidence first", f"{gap} is not evidenced in the resume. "
-                f'{example["exercise"]} Only then add the result under Projects to demonstrate {gap} for {role}.', [gap]))
+                f'{example["exercise"]} If you finish and test it, describe the result under Projects as evidence of {gap}.', [gap]))
     if not tips:
         tips.append(mentor.bullet("", "No reliable edits could be grounded in the supplied resume. Check the extracted text."))
     days = inputs.get("days") or 7
     prep = mentor.practice(topics, rewrites, days, study_schedule)
     levels = {"High": "High priority — Must prepare", "Medium": "Medium priority — Should prepare",
               "Low": "Low priority — Good to know"}
-    skills = [mentor.bullet(levels[t["priority"]], t["text"] + " · " + t["origin"], [t["topic"]]) for t in topics]
+    skills = []
+    for topic in topics:
+        refs = list(dict.fromkeys(p["reference"] for p in role_passages if p["kind"] != "jd"
+                                   and any(evidence(n, p["text"]) for n in topic["names"])))
+        skills.append(mentor.bullet(levels[topic["priority"]], topic["text"] + " · " + topic["origin"],
+                                    [topic["topic"]], refs))
     if not skills:
         skills.append(mentor.bullet("", "No reliable study topics could be generated. Check Ollama or supply a JD."))
     overview = [mentor.bullet(f["category"], f["text"], [company], f["source_ids"]) for f in facts]
@@ -585,14 +672,19 @@ def follow_up(report, question, cached):
         return {"answer": f'{fact["text"]} The supporting words are “{fact["quote"]}”. '
                 f'For {report["role"]}, think about which inputs, constraints and outcomes this example involves.',
                 "source_ids": fact["source_ids"]}
+    if re.search(r"interview questions|quiz me", question, re.I) and report["preparation"]["study"]:
+        questions = [f'{i}. How would you apply {t["topic"]} here? {t["exercise"]}'
+                     for i, t in enumerate(report["preparation"]["study"][:4], 1)]
+        return {"answer": "\n".join(questions), "source_ids": ["R4"]}
     if re.search(r"\b(project|projects)\b", question, re.I) and re.search(r"prioriti[sz]e|first|emphasi[sz]e", question, re.I):
         for tip in report["brief"]["resume"]:
-            if "project" in tip["text"].lower() or "Suggested bullet" in tip["text"]:
+            if "Suggested bullet" in tip["text"] and "research experience" not in tip["text"].lower():
                 return {"answer": tip["text"], "source_ids": ["R5"]}
     if re.search(r"\b(?:rewrite|rephrase)\b.*\b(?:project|bullet)\b", question, re.I):
         rewrites = report["preparation"]["rewrites"]
         if rewrites:
-            return {"answer": rewrites[0]["suggestion"], "source_ids": ["R5"]}
+            chosen = next((r for r in rewrites if "research" not in r["section"].lower()), rewrites[0])
+            return {"answer": chosen["suggestion"], "source_ids": ["R5"]}
         return {"answer": "No role-matched project bullet was found in the uploaded resume.", "source_ids": []}
     evidenced_question = re.search(r"\b(?:matched|evidenced|verified)\b", question, re.I) and re.search(r"\bskills?\b", question, re.I)
     about_company = re.search(r"\b(?:more about|tell me about|what does)\b.*\b(?:company|employer)\b", question, re.I)
@@ -642,7 +734,7 @@ def follow_up(report, question, cached):
     # Models occasionally quote a passage ID rather than its displayed reference.
     references = {item["id"]: item["reference"] for item in selected}
     ids = list(dict.fromkeys(references.get(ref, ref) for ref in answer.source_ids))
-    if (not ids or not set(ids) <= {item["reference"] for item in selected if item["reference"]}
+    if (answer.answer.startswith(("{", "[")) or not ids or not set(ids) <= {item["reference"] for item in selected if item["reference"]}
             or mentor.off_target(answer.answer, report["role"] + question)
             or re.search(r"https?://", answer.answer, re.I)):
         return {"answer": report["brief"]["skills"][0]["text"], "source_ids": ["R4"]} if first_skill else insufficient

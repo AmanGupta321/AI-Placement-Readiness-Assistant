@@ -22,7 +22,7 @@ JOB = "Requirements: JavaScript, Java, Python."
 INPUT = {"company": "Example Robotics", "role": "Engineering Intern", "mode": "jd",
          "website": "https://example.com", "confirmed": True, "resume": RESUME, "jd": JOB, "days": 3}
 SKILLS = p.SkillLists(resume_skills=["JS", "Java", "Kubernetes"], requirements=["JavaScript", "Java", "Python"])
-EDITS = mentor.Edits(edits=[{"line": "L2", "action": "Lead with the dashboard to demonstrate a concrete JavaScript interface."}])
+EDITS = mentor.Edits(edits=[{"line": "L2", "focus": "Built a weather dashboard with JS"}])
 TOPICS = mentor.Topics(topics=[{"topic": "Python", "revise": "loops and functions", "why": "Automate checks", "exercise": "Write a small script."}])
 
 
@@ -84,10 +84,11 @@ class Tests(TestCase):
 
     def test_role_only_without_company_requirements(self):
         with patch("providers.select_qwen", return_value="fixture"), \
-                patch("providers.local_json", side_effect=[SKILLS, EDITS, TOPICS]), \
+                patch("providers.local_json", side_effect=[SKILLS, SKILLS, EDITS, TOPICS]) as local, \
                 patch("providers.embed", side_effect=fixture_vectors):
             report = p.analyse({**INPUT, "mode": "role", "jd": None}, [], [], [])
         self.assertEqual(report["basis"], "Estimated generic role guidance")
+        self.assertEqual(local.call_args_list[1].args[2], {"role": INPUT["role"]})
 
     def test_ambiguous_companies_and_deduplication(self):
         results = [{"title": "Atlas Tools", "url": "https://www.atlastools.com/", "content": "Industry: Tools."},
@@ -126,6 +127,7 @@ class Tests(TestCase):
         self.assertEqual(response.headers["access-control-allow-origin"], "http://127.0.0.1:5173")
 
     def test_alias_and_java_distinction(self):
+        self.assertEqual(p.skill_key("Python Programming"), "python")
         self.assertEqual(p.skill_key("JS"), p.skill_key("JavaScript"))
         self.assertIsNone(p.evidence("Java", "JavaScript") or None)
         self.assertEqual(p.cosine([3, 4], [6, 8]), 1)
@@ -251,9 +253,9 @@ class Tests(TestCase):
 
     def test_unsupported_edit_and_figures(self):
         rows = mentor.resume_lines("Personal Projects\nDemo | SQL\n• Built a dashboard using SQL to track orders.")
-        edits = [mentor.Edit(line="L2", action="Show a 99% improvement in speed in this dashboard description."),
-                 mentor.Edit(line="L40", action="Replace your old job title with an attractive new job.")]
-        self.assertEqual(mentor.resume_advice(rows, edits, [], [], "Intern", p.duplicate), ([], []))
+        edits = [mentor.Edit(line="L2", focus="Show a 99% improvement in speed in this dashboard description."),
+                 mentor.Edit(line="L40", focus="Replace your old job title with an attractive new job.")]
+        self.assertNotIn("99%", str(mentor.resume_advice(rows, edits, [], "Intern")))
 
     def test_split_pdf_and_revision(self):
         rows = mentor.resume_lines("Personal  Projects\nTool | Python\n• Built a tool using Python to collect\nrecords daily.")
@@ -285,6 +287,78 @@ class Tests(TestCase):
         self.assertFalse(p.trusted_source("https://linkedin.com/company/atlas", "atlas.com", "Atlas", "Atlas Ltd"))
         self.assertTrue(p.trusted_source("https://linkedin.com/company/atlas", "atlas.com", "Atlas", "Atlas https://atlas.com"))
         self.assertFalse(p.trusted_source("https://notatlas.com", "atlas.com", "Atlas", "Atlas https://atlas.com"))
+
+
+    def test_pdf_bullet_heading_boundaries(self):
+        rows = mentor.resume_lines("Research Experience\n\uf0b7 Developed a model with Logistic\nRegression for spam.\n"
+                                   "Personal Projects\nTool | SQL\n• Created a query.\n"
+                                   "Demo – Search engine 2025\n• Designed an index.")
+        self.assertEqual(rows["L1"]["section"], "Research Experience")
+        self.assertIn("Logistic Regression", rows["L1"]["text"])
+        self.assertTrue(rows["L5"]["section"].startswith("Demo"))
+
+    def test_fake_figure_and_duplicate_cannot_pass(self):
+        source = {**SOURCE, "kind": "company", "excerpt": "Our platform processes insurance claims in batches."}
+        selected = rag.make_passages([source], None)
+        proposals = p.CompanyFacts(items=[
+            p.Claim(category="Products", text=text, source_ids=["S1.1"], quote=source["excerpt"])
+            for text in ["Our platform processes 500 insurance claims.", source["excerpt"], source["excerpt"]]])
+        with patch("providers.key_for", return_value="test"), patch("providers.public_json", return_value=proposals):
+            facts, _ = p.public_facts(selected, [source], INPUT["company"])
+        self.assertEqual([fact["text"] for fact in facts], [source["excerpt"]])
+
+    def test_cloud_payload_excludes_private_passages(self):
+        public = {**SOURCE, "kind": "company", "excerpt": "Example Robotics builds small industrial robots."}
+        selected = rag.make_passages([public], "confidential JD", "private applicant")
+        with patch("providers.key_for", return_value="configured"), \
+                patch("providers.public_json", return_value=p.CompanyFacts(items=[])) as cloud:
+            p.public_facts(selected, [public], INPUT["company"], INPUT["role"])
+        payload = str(cloud.call_args.args[0])
+        self.assertIn("industrial robots", payload)
+        self.assertNotIn("private applicant", payload)
+        self.assertNotIn("confidential JD", payload)
+
+    def test_lost_embeddings_reported(self):
+        with patch("providers.embed", side_effect=providers.ProviderError("offline")):
+            notices = []
+            result = rag.retrieve({}, rag.make_passages([], JOB, RESUME), "Intern", p.cosine, notices)
+        self.assertTrue(notices)
+        self.assertIsNone(result["interview"][0]["score"])
+
+    def test_bad_pdf(self):
+        self.assertEqual(self.client.post("/api/extract/pdf", content=b"%PDF-broken").status_code, 422)
+
+
+    def test_refresh_replaces_stale_content(self):
+        result = {"url": "https://example.com/about", "title": "About Example",
+                  "content": "Example used to offer an unrelated service."}
+        new = "Example now builds medical scheduling software."
+        with patch("providers.key_for", return_value="fixture"), patch("providers.search", return_value=[result]), \
+                patch("providers.extract_pages", return_value={result["url"]: new}):
+            sources, _, _ = p.research("Example", "Intern", "https://example.com", "role")
+        self.assertEqual([item["excerpt"] for item in sources], [new])
+
+    def test_role_topics_use_only_public_evidence(self):
+        groups = {"interview": [{"kind": "company", "text": "Example Inc does forecasting."},
+                                {"kind": "jd", "text": "Private JD."}]}
+        with patch("providers.key_for", return_value="fixture"), patch("providers.public_json", return_value=TOPICS) as api:
+            p.public_topics("Intern", groups, [])
+        self.assertNotIn("Private JD", str(api.call_args))
+        self.assertIn("forecasting", str(api.call_args))
+        self.assertNotIn("Example Inc", str(api.call_args))
+
+
+    def test_teasers_and_unlinked_product_claims(self):
+        source = {**SOURCE, "kind": "company", "excerpt": "Learn how analytics platforms detect billing mistakes. Contracts become searchable text in seconds."}
+        selected = rag.make_passages([source], None)
+        proposals = p.CompanyFacts(items=[
+            p.Claim(category="Technology", source_ids=["S1.1"], quote="analytics platforms detect billing mistakes",
+                    text="Example Robotics uses analytics platforms to detect billing mistakes."),
+            p.Claim(category="Products", source_ids=["S1.1"], quote="Contracts become searchable text in seconds",
+                    text="Unrelated Product converts contracts to searchable text in seconds.")])
+        with patch("providers.key_for", return_value="fixture"), patch("providers.public_json", return_value=proposals):
+            facts, _ = p.public_facts(selected, [source], INPUT["company"])
+        self.assertEqual(facts, [])
 
 
 def live_local():

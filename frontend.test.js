@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { initialForm, briefSections, toMarkdown } from './report.js'
 
-test('Markdown and the browser share three concise sections and real source links', () => {
+test('Markdown and the browser share three sections and real source links', () => {
   const row = (text, keywords = [], source_ids = []) => ({ text, keywords, source_ids })
   const report = {
     role: 'AI Intern', company: 'Fictional Example',
@@ -35,4 +35,14 @@ test('reset form starts fresh with no documents or company', () => {
   assert.equal(fresh.resume, '')
   assert.equal(fresh.website, '')
   assert.equal(fresh.mode, 'jd')
+})
+
+test('numbering continues across groups and exports limitations and the same source IDs', () => {
+  const points = ['Background', 'Products', 'Products', 'Technology', 'Technology'].map((group, i) =>
+    ({ group, text: 'Finding ' + (i + 1), keywords: [], source_ids: ['S2'] }))
+  const output = toMarkdown({ company: 'Example', role: 'Developer', sources: [{ id: 'S2', url: 'https://example.com' }],
+    brief: { company: points, resume: [], skills: [], notices: ['Limited evidence'] } })
+  assert.equal(output.match(/^### Products$/gm).length, 1)
+  assert.ok(output.includes('5. Finding 5 [S2](<https://example.com>)'))
+  assert.ok(output.includes('> Limited evidence'))
 })

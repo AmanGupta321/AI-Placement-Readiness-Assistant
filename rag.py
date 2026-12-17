@@ -69,7 +69,7 @@ def retrieve(index, passages, role, cosine, notices):
     fallback = False
     for section, query, limit in queries:
         kinds = {"company": ["company"], "resume": ["resume"],
-                 "interview": ["jd", "exact-role", "related-role"]}[section]
+                 "interview": ["jd", "exact-role", "related-role", "company"]}[section]
         pool = [p for p in passages if p["kind"] in kinds and p["text"].casefold() not in seen[section]]
         if not pool:
             continue
@@ -87,8 +87,10 @@ def retrieve(index, passages, role, cosine, notices):
         start = len(groups[section])
         for item in ranked:
             source = item["reference"]
-            if section == "company" and counts.get(source, 0) >= 4:
+            if item["kind"] == "company" and counts.get(source, 0) >= (4 if section == "company" else 1):
                 continue
+            if section == "interview" and item["kind"] == "company" and len(groups[section]) >= 5:
+                break
             key = item["text"].casefold()
             if key in seen[section]:
                 continue

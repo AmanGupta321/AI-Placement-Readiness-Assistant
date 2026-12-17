@@ -106,8 +106,8 @@ class Question(BaseModel):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, error):
-    details = [{"field": ".".join(map(str, item["loc"])), "message": item["msg"]}
-               for item in error.errors()]
+    details = [item["msg"].removeprefix("Value error, ") for item in error.errors()]
+    details = " ".join(details)
     return JSONResponse({"detail": details}, status_code=422)
 
 

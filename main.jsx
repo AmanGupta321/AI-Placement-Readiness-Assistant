@@ -102,7 +102,7 @@ function ReportDetails({ data }) {
     <summary>View detailed preparation</summary>
     <section aria-labelledby="company-facts">
       <h3 id="company-facts">Supporting passages</h3>
-      <Rows items={data.facts.map(fact => <><strong>{fact.category}.</strong> {fact.quote || fact.text} <SourceLinks ids={fact.source_ids} sources={sources} /></>)}
+      <Rows items={data.facts.map(fact => <><strong>{fact.category}.</strong> {fact.quote || fact.text}{fact.support && " … " + fact.support} <SourceLinks ids={fact.source_ids} sources={sources} /></>)}
         empty="No sourced company summary is available. Review any official excerpts below." />
       {data.notices.length > 0 && <div className="notice"><Rows items={data.notices} /></div>}
     </section>
