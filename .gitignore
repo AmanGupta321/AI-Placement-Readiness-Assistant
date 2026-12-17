@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+env/
+node_modules/
+dist/
+*.pem
+*.key
+secrets/
+My Resume.*
+GeakMinds*.md
+placement-preparation*.md
+sample_resume.txt
+sample_job_description.txt
+INTERVIEW_QA.md
+LEARNING_GUIDE.md

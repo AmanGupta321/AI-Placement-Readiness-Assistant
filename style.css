@@ -1,0 +1,87 @@
+:root{font-family:"Segoe UI",Arial,sans-serif;color:#1e322b;background:#f6f5ef;font-synthesis:none;line-height:1.5;--ink:#17352d;--green:#16634f;--soft:#e8f1e8;--muted:#52655c;--border:#d8dfd7;--paper:#fffefa}
+*{box-sizing:border-box}
+body{margin:0;min-width:320px}
+a{color:#155b49;text-underline-offset:3px;overflow-wrap:anywhere}
+button,input,textarea{font:inherit}
+button{cursor:pointer}
+button:disabled{cursor:wait;opacity:.64}
+:focus-visible{outline:3px solid #cc713e;outline-offset:3px}
+.topbar{min-height:76px;display:flex;align-items:center;justify-content:space-between;padding:12px max(24px,calc((100% - 1140px)/2));border-bottom:1px solid var(--border);background:var(--paper);gap:15px}
+.brand{font-size:1.03rem;display:flex;gap:12px;align-items:center;font-weight:700}
+.mark,.avatar{display:grid;place-items:center;flex:none;font-weight:750;border-radius:12px}
+.mark{width:40px;height:40px;background:#173b31;color:#f9f6e9;font-size:1.4rem}
+.brand-sub,.speaker,.label,.eyebrow{display:block;font-size:.72rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+.brand-sub{color:var(--muted);letter-spacing:.03em;text-transform:none;font-weight:500}
+.workspace{width:min(1140px,calc(100% - 48px));margin:54px auto 75px;display:grid;grid-template-columns:minmax(235px,300px) minmax(0,1fr);gap:60px}
+.intro h1{font-family:Georgia,serif;font-weight:400;letter-spacing:-.045em;font-size:clamp(2.45rem,4.4vw,4rem);line-height:.99;margin:13px 0 16px}
+.intro h1 span{color:#ad5631}
+.eyebrow,.label{color:var(--green)}
+.intro p:not(.eyebrow),.privacy p,.muted{color:var(--muted)}
+nav ol{padding:0;list-style:none;margin:32px 0}
+nav li{display:flex;align-items:center;gap:12px;margin:7px 0;color:var(--muted);padding:6px 8px;border-radius:9px}
+nav li.current{color:var(--ink);font-weight:700;background:var(--soft)}
+nav li span{width:26px;height:26px;display:grid;place-items:center;border-radius:50%;font-size:.79rem;border:1px solid #a7b8ad}
+nav li.current span,nav li.done span{background:var(--green);color:white;border-color:var(--green)}
+.privacy{border-top:1px solid var(--border);padding-top:18px;font-size:.86rem}
+.privacy p{margin:5px 0}
+.conversation{display:grid;gap:16px;align-content:start;min-width:0}
+.message{display:flex;gap:12px;align-items:flex-start;padding:15px 16px;background:var(--soft);border-radius:13px;overflow-wrap:anywhere}
+.message.user{background:#eeeae0;justify-self:end;max-width:100%}
+.avatar{width:34px;height:34px;background:#d1e2d5;color:#173b31;border-radius:10px}
+.user .avatar{background:#e5d7c5}
+.speaker{color:var(--muted);margin:0 0 2px}
+.card,.report{background:var(--paper);border:1px solid var(--border);border-radius:15px;padding:22px;min-width:0}
+.fields,.options,.candidates{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
+form label{display:block;font-size:.91rem;font-weight:650}
+input:not([type=radio]),textarea{display:block;width:100%;margin:6px 0 0;padding:10px 12px;border:1px solid #afbeb3;border-radius:8px;background:white;color:#1e322b;min-width:0}
+input[type=radio]{accent-color:var(--green)}
+textarea{resize:vertical}
+fieldset{margin:19px 0;padding:0;border:0}
+legend{padding:0;font-weight:650;font-size:.91rem;margin-bottom:7px}
+.options label{border:1px solid var(--border);border-radius:8px;padding:9px;font-weight:500}
+.primary,.secondary{border-radius:8px;border:1px solid transparent;padding:9px 14px;font-weight:650}
+.primary{background:#185844;color:#fff}
+.primary span{margin-left:8px}
+.secondary{background:#fffefa;color:var(--ink);border-color:#b8c5bb}
+form>.primary{margin-top:15px}
+.candidate a{display:block}
+.candidate p,.file-label{font-size:.86rem}
+.file-label{margin:8px 0}
+.document+.document{margin-top:17px}
+.days{margin-top:16px;max-width:260px}
+.notice,.error{padding:10px 13px;border-radius:8px;font-size:.9rem;margin:0;background:#f3ead5;color:#533d22}
+.error{background:#f8e4df;color:#7a2821}
+.report-head,.row-title{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.report-head h2{font-family:Georgia,serif;font-size:2rem;line-height:1.1;margin:5px 0}
+.report-head button{flex-shrink:0}
+.report section{padding:15px 0;border-top:1px solid var(--border);margin-top:15px}
+.report h3,.report h4{margin:0 0 7px}
+.report h3{font-size:1.05rem}
+.report h4{font-size:.93rem}
+.report ul{margin:7px 0;padding-left:20px}
+.report li+li{margin-top:7px}
+.report p{margin:6px 0}
+.report blockquote{padding-left:10px;border-left:2px solid #a1bdaa;margin:4px 0 5px;color:var(--muted)}
+.report details+details{margin-top:5px}
+.score,.tag{background:#eeeae0;padding:3px 8px;border-radius:6px;font-size:.84rem}
+.tags,.citations{display:inline-flex;flex-wrap:wrap;gap:6px}
+.found,.score{background:var(--soft)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f4ed;padding:12px;border-radius:8px}
+summary{cursor:pointer;font-weight:600}
+details{margin-top:8px}
+@media(max-width:820px){.workspace{grid-template-columns: minmax(0,1fr);gap:24px;margin-top:26px}.intro h1{font-size:3rem}nav ol{display:flex;flex-wrap:wrap;margin:12px 0}.privacy{padding-top:10px}}
+@media(max-width:480px){.workspace{width:calc(100% - 28px)}.fields,.options,.candidates{grid-template-columns:1fr}.card,.report{padding:15px}.report-head{display:block}.report-head button{margin-top:8px}.topbar{padding:12px 14px}}
+
+.brief h3{font-size:.9rem;letter-spacing:.045em;text-transform:uppercase;color:var(--green)}
+.brief .citations,.pipeline .citations{margin-left:.4rem}
+.pipeline,.report-details{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}
+.pipeline dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;color:var(--muted);font-size:.9rem}
+.pipeline dd{margin:0;overflow-wrap:anywhere}
+
+.brief h3{font-size:1rem;margin-bottom:1rem}
+.brief h4{margin:1.3rem 0 .5rem;color:var(--green)}
+.point{display:grid;grid-template-columns:2em minmax(0,1fr);margin:.75rem 0;line-height:1.6}
+.point>span{color:var(--green);font-weight:650;font-variant-numeric:tabular-nums}
+.point strong{font-weight:650}
+.citations a{font-size:.8rem;font-weight:650}
+.message-content{white-space:pre-line}
